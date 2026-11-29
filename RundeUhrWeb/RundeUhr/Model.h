@@ -79,16 +79,21 @@ inline bool countdownTarget(const Config &c,int type,time_t now,time_t &target){
  return false;
 }
 
-inline bool weekendPictureOnly(time_t now,const Config& c=Config()){
+inline bool weekendWindow(time_t now,const Config& c,int end){
  if(!timeValid(now))return false;
  tm local={};localtime_r(&now,&local);
- const int week=7*1440,start=c.weekendStartDay*1440+c.weekendStartMinute,end=c.weekendEndDay*1440+c.weekendEndMinute;
+ const int week=7*1440,start=c.weekendStartDay*1440+c.weekendStartMinute;
  const int minute=local.tm_wday*1440+local.tm_hour*60+local.tm_min;
  return (minute-start+week)%week < (end-start+week)%week;
+}
+
+// The countdown remains hidden until Sunday 24:00, independently of figure end.
+inline bool weekendPictureOnly(time_t now,const Config& c=Config()){
+ return weekendWindow(now,c,1440);
 }
 
 // Half-open local weekly schedule; reboot never extends it.
 // Keep the persisted flag/key for compatibility with existing settings.
 inline bool weekendTransitionActive(time_t now,const Config& c){
- return c.weekendTransition && c.animations && weekendPictureOnly(now,c);
+ return c.weekendTransition && c.animations && weekendPictureOnly(now,c) && weekendWindow(now,c,c.weekendEndDay*1440+c.weekendEndMinute);
 }
