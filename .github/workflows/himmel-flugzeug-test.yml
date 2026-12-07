@@ -1,7 +1,7 @@
-name: Himmel Flugzeug development checks
+name: HimmelFlugzeug dev29 baseline verification
 on:
   push:
-    branches: [test/himmel-dev29-battery]
+    branches: [test/himmel-dev29-baseline-check]
     paths: [himmel-flugzeug/source.zip, .github/workflows/himmel-flugzeug-test.yml]
 permissions:
   contents: read
@@ -45,11 +45,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: himmel-flugzeug-dev29-build-and-tests
+          name: himmel-dev29-baseline-verification
           path: |
             build/WetterHimmel.ino.bin
             build/WetterHimmel.ino.map
             build/WetterHimmel.ino.partitions.bin
+            himmel-flugzeug/source.zip
             app/WetterHimmel/WebCompressed.h
             app/Tests/new/*.log
             app/Tests/new/*.json
