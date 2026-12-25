@@ -7,22 +7,42 @@ source=Path(__file__).with_name("reader.pl").read_text(encoding="utf-8")
 script='''-- Trämli 1 • Pouze čtení přes USB. Spuštění v Editoru skriptů pomocí ▶.
 -- Použije místní esptool z Arduino IDE. Žádný přenos na internet ani zápis do flash.
 on run
-    display dialog "Připoj přes USB jen Trämli 1 a zavři sériový monitor. Displej se krátce restartuje. Počkej na výsledek." buttons {"Zrušit", "Přečíst"} default button "Přečíst" cancel button "Zrušit" with title "Trämli 1 • Kontrola startu"
+    display dialog "Odpoj od Macu jen USB kabel Trämli 1. Ostatní zařízení nech zapojená. Zavři sériový monitor pro tuto desku." buttons {"Zrušit", "Pokračovat"} default button "Pokračovat" cancel button "Zrušit" with title "Trämli 1 • 1/2"
     set readerText to my usbSource()
+    set commandBase to "/usr/bin/perl -e " & quoted form of readerText & " -- "
     try
-        with timeout of 180 seconds
-            set reportLine to do shell script ("/usr/bin/perl -e " & quoted form of readerText)
-        end timeout
+        set startPorts to do shell script (commandBase & "before")
+        set reportLine to startPorts
+        if startPorts starts with "LIST" then
+            display dialog "Teď připoj Trämli 1 datovým kabelem. Během kontroly nepřipojuj další zařízení. Displej se může dvakrát restartovat." buttons {"Zrušit", "Přečíst"} default button "Přečíst" cancel button "Zrušit" with title "Trämli 1 • 2/2"
+            set scanText to do shell script (commandBase & "find " & quoted form of startPorts)
+            set newPorts to paragraph 1 of scanText
+            set reportLine to newPorts
+            if newPorts starts with "LIST;" then
+                set portNames to paragraphs 2 thru -1 of scanText
+                if (count of portNames) is 1 then
+                    set selectedPort to item 1 of portNames
+                else
+                    set pickedPorts to choose from list portNames with title "Trämli 1 • USB" with prompt "Přibylo více portů. Vyber jen známý port Trämli 1. Pokud si nejsi jistý, zvol Zrušit." OK button name "Přečíst" cancel button name "Zrušit"
+                    if pickedPorts is false then return "Zrušeno"
+                    set selectedPort to item 1 of pickedPorts
+                end if
+                with timeout of 180 seconds
+                    set reportLine to do shell script (commandBase & "read " & quoted form of startPorts & " " & quoted form of newPorts & " " & quoted form of selectedPort)
+                end timeout
+            end if
+        end if
     on error errorText number errorNumber
+        if errorNumber is -128 then return "Zrušeno"
         set reportLine to "MAC-" & (errorNumber as text)
     end try
     set hint to "Zkopíruj výsledek a vlož ho do chatu. Zkratka HDR označuje jen hlavičku firmwaru."
     if reportLine is "NO-ESPTOOL" then
         set hint to "V Arduino IDE jsem nenašel nástroj esptool pro ESP32. Desky jsem se nedotkl."
-    else if reportLine is "NO-USB" then
-        set hint to "Nevidím sériový port. Zkontroluj datový USB kabel a připojení desky."
-    else if reportLine is "MULTIPLE-USB" then
-        set hint to "Je připojeno více sériových zařízení. Nech připojené jen Trämli 1 a spusť kontrolu znovu."
+    else if reportLine is "NO-NEW-USB" then
+        set hint to "Nepřibyl žádný port. Zkontroluj datový kabel. Při prvním kroku musí být USB Trämli odpojené."
+    else if reportLine is "PORT-CHANGED" then
+        set hint to "Během kontroly se změnily porty. Pro jistotu jsem zastavil čtení. Neměň připojení ostatních zařízení."
     else if reportLine is "LAYOUT" then
         set hint to "Rozložení paměti neodpovídá projektu. Další čtení jsem zastavil."
     else if reportLine starts with "USB-" or reportLine starts with "TIMEOUT-" then

@@ -89,8 +89,71 @@ sub describe {
         (substr($app,0,1) ne "\xe9" || substr($app,32,4) ne "\x32\x54\xcd\xab") ? 'BAD-HEADER' :
         $header eq '48a0e43db03938b297634b423974c26120f6eb4ce742666b950253cbd9b6f767' ? 'RC37-1' :
         $header eq '0fc3412ad3e4c505089d8373af0aea57bb8090d68fc6f917fca57cbf149d6a31' ? 'RC35' : 'OTHER';
-    return join(' | ',"Tramli USB 1 / app0-HDR=$id",
+    return join(' | ',"Tramli 1 USB v2 / app0-HDR=$id",
       record(0,substr($block,0,32)),record(1,substr($block,4096,32)));
+}
+# List character devices by name, device number and inode without opening any port.
+sub valid_path {
+    return $_[0] =~ m{\A/dev/cu[.](?:usbserial|usbmodem|wchusbserial|SLAB_USBtoUART|wchusbmodem|USBtoUART|cuusbserial|ch34[0-9]serial|CP210)[-A-Za-z0-9._]*\z}i;
+}
+sub serial_devices {
+    my %nodes;
+    for my $path (glob('/dev/cu.*')) {
+        next unless valid_path($path);
+        my @s=stat($path);
+        next unless @s && -c _;
+        $nodes{$path}="$s[6]:$s[1]";
+    }
+    return \%nodes;
+}
+sub encode_nodes {
+    my ($nodes)=@_;
+    return join(';','LIST',map { $_.'='.$nodes->{$_} } sort keys %$nodes);
+}
+sub decode_nodes {
+    my ($s)=@_;
+    my ($label,@items)=split /;/,($s//'');
+    finish('PORT-CHANGED') unless defined $label && $label eq 'LIST';
+    my %nodes;
+    for my $item (@items) {
+        my ($p,$sig)=split /=/,$item,2;
+        finish('PORT-CHANGED') unless valid_path($p) && defined $sig && $sig =~ /\A-?\d+:\d+\z/;
+        $nodes{$p}=$sig;
+    }
+    return \%nodes;
+}
+sub added {
+    my ($old,$now)=@_;
+    my (%seen,%new);
+    for my $p (keys %$old) {
+        finish('PORT-CHANGED') unless ($now->{$p}//'') eq $old->{$p};
+        $seen{(split /:/,$old->{$p})[0]}=1;
+    }
+    for my $p (sort keys %$now) {
+        my $device=(split /:/,$now->{$p})[0];
+        next if $seen{$device}++;
+        $new{$p}=$now->{$p};
+    }
+    return \%new;
+}
+sub settled {
+    my ($old)=@_;
+    my ($last,$repeats)=('',0);
+    for(1..40) {
+        my $nodes=serial_devices();
+        my $candidates=defined($old) ? added($old,$nodes) : $nodes;
+        my $key=encode_nodes($nodes);
+        $repeats=($key eq $last ? $repeats+1 : 0);
+        $last=$key;
+        return $candidates if $repeats>=5 && (!defined($old) || keys %$candidates);
+        select undef,undef,undef,0.25;
+    }
+    finish(defined($old) ? 'NO-NEW-USB' : 'PORT-CHANGED');
+}
+sub require_port {
+    my ($p,$sig)=@_;
+    my $nodes=serial_devices();
+    finish('PORT-CHANGED') unless defined($sig) && ($nodes->{$p}//'') eq $sig;
 }
 sub run {
     my $home=$ENV{HOME};
@@ -99,17 +162,28 @@ sub run {
        reverse(sort(bsd_glob("$root/5.*/esptool"))),
        reverse(sort(bsd_glob("$root/4.*/esptool"))));
     finish('NO-ESPTOOL') unless @tools;
-    my @ports=grep { -c $_ && m{^/dev/cu[.](?:usbserial|usbmodem|wchusbserial|SLAB_USBtoUART|wchusbmodem|USBtoUART|cuusbserial)[-A-Za-z0-9._]*$}i } glob('/dev/cu.*');
-    finish('NO-USB') unless @ports;
-    finish('MULTIPLE-USB') unless @ports==1;
+    my ($mode,$baseline,$candidates,$port)=@ARGV;
+    if (($mode//'') eq 'before') { finish(encode_nodes(settled(undef))) }
+    my $old=decode_nodes($baseline);
+    if ($mode eq 'find') {
+        my $found=settled($old);
+        finish(join("\n",encode_nodes($found),sort keys %$found));
+    }
+    finish('PORT-CHANGED') unless $mode eq 'read' && defined($port) && valid_path($port);
+    my $found=decode_nodes($candidates);
+    my $sig=$found->{$port};
+    my $now=added($old,serial_devices());
+    finish('PORT-CHANGED') unless encode_nodes($now) eq $candidates && defined($sig);
     my $tmp=tempdir('tramli-XXXXXXXX',TMPDIR=>1,CLEANUP=>1);
     my $cwd=getcwd();
     chdir $tmp or finish('TMP');
     END { chdir '/' }
-    my $layout=read_board($tools[0],$ports[0],0x8000,0xc00,'TABLE');
+    require_port($port,$sig);
+    my $layout=read_board($tools[0],$port,0x8000,0xc00,'TABLE');
     finish('LAYOUT') unless layout_ok($layout);
     select undef,undef,undef,2.5;
-    my $record=read_board($tools[0],$ports[0],0xe000,0x2120,'OTA');
+    require_port($port,$sig);
+    my $record=read_board($tools[0],$port,0xe000,0x2120,'OTA');
     chdir $cwd or chdir '/';
     finish(describe($record));
 }

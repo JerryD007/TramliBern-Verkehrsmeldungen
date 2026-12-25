@@ -41,20 +41,60 @@ case "$8 $9" in
 esac
 """.replace('$10th', '$'+'{10}'))
     exe.chmod(0o700)
-    def run(ports,tab,data,method='read-flash'):
-        code=reader.replace(' -c $_ && ', ' 1 && ').replace("glob('/dev/cu.*')","qw("+ports+")").replace('undef,2.5','undef,0.01')
+    port='/dev/cu.usbserial1'
+    other='/dev/cu.usbmodem2101'
+    first=['0x8000 0xc00']
+    calls=first+['0xe000 0x2120']
+    def invoke(stages,argv,tab=valid,data=bytes(8480),method='read-flash'):
+        # Fake only OS enumeration and character-device stat. Do not open a real USB port.
+        mock=r'''my @stages=split /~/,$ENV{PORT_TEST},-1;
+sub serial_devices {
+    my %nodes;
+    my $step= @stages>1 ? shift @stages : $stages[0];
+    for my $pair (split /;/,$step) {
+        my ($p,$num)=split /=/,$pair;
+        $nodes{$p}=$num if valid_path($p);
+    }
+    return \%nodes;
+}
+'''
+        code=(reader[:reader.index('sub serial_devices')] + mock + reader[reader.index('sub encode_nodes'):]).replace('undef,2.5','undef,0.01').replace('undef,0.25','undef,0.001')
         (temp/'t').write_bytes(tab)
         (temp/'d').write_bytes(data)
         (temp/'calls').write_text('')
-        result=sp.run(['/usr/bin/perl','-e',code],capture_output=True,env={**os.environ,'HOME':td,'TMPDIR':td,'METHOD':method},timeout=15)
+        result=sp.run(['/usr/bin/perl','-e',code,'--',*argv],capture_output=True,env={**os.environ,'HOME':td,'TMPDIR':td,'METHOD':method,'PORT_TEST':stages},timeout=15)
         assert not result.returncode and not result.stderr, result
         assert not list(temp.glob('tramli-*')), 'unremoved temp files'
         return result.stdout.decode().strip(),(temp/'calls').read_text().splitlines()
-    port='/dev/cu.usbserial1'
-    assert run('/dev/cu.Bluetooth',valid,b'')==('NO-USB',[])
-    assert run(port+' /dev/cu.usbmodem3',valid,b'')==('MULTIPLE-USB',[])
-    first=['0x8000 0xc00']
-    calls=first+['0xe000 0x2120']
+    prev=other+'=30:69'
+    new=port+'=42:78'
+    both=prev+';'+new
+    base='LIST;'+prev
+    found='LIST;'+new
+    def run(ports,tab,data,method='read-flash'):
+        return invoke(both,['read',base,found,ports],tab,data,method)
+    assert invoke('/dev/cu.Bluetooth=45:9',['before'])==('LIST',[])
+    assert invoke(prev,['before'])==(base,[])
+    assert invoke(prev,['find',base])==('NO-NEW-USB',[])
+    assert invoke(both,['find',base])==(found+'\n'+port,[])
+    assert invoke(prev+'~'+prev+'~'+both,['find',base])==(found+'\n'+port,[])
+    assert invoke(new,['find','LIST'])==(found+'\n'+port,[])
+    assert invoke(prev+';/dev/cu.SLAB_USBtoUART=30:13',['find',base])==('NO-NEW-USB',[])
+    assert invoke(both+';/dev/cu.wchusbserial1=42:7',['find',base])==(found+'\n'+port,[])
+    assert invoke(new,['find',base])==('PORT-CHANGED',[])
+    multi=both+';/dev/cu.wchusbserial5=43:3'
+    two=found+';/dev/cu.wchusbserial5=43:3'
+    assert invoke(multi,['find',base])==(two+'\n'+port+'\n/dev/cu.wchusbserial5',[])
+    assert invoke(multi,['read',base,two,other])==('PORT-CHANGED',[])
+    assert invoke(multi,['read',base,two,port])[1]==calls
+    assert invoke(both,['read',base,found,'/dev/cu.Bluetooth'])==('PORT-CHANGED',[])
+    assert invoke(both,['read',base,found,other])==('PORT-CHANGED',[])
+    assert invoke(both+'~'+prev,['read',base,found,port])==('PORT-CHANGED',[])
+    assert invoke(both+'~'+both+'~'+both.replace('42:78','42:79'),['read',base,found,port])==('PORT-CHANGED',first)
+    assert invoke(both+'~'+both+'~'+both.replace('42:78','41:78'),['read',base,found,port])==('PORT-CHANGED',first)
+    assert invoke(both+'~'+both+'~'+prev,['read',base,found,port])==('PORT-CHANGED',first)
+    assert invoke(both+'~'+both+'~'+both,['read',base,found,port])[1]==calls
+    print('PASS hotplug, baseline exclusion, aliases, delayed device, choice and reconnect guards')
     assert run(port,bytes(3072),b'')==('LAYOUT',first)
     assert run(port,valid[:210]+bytes(2862),b'')==('LAYOUT',first)
     assert run(port,valid[:50],b'')==('USB-TABLE',first)
