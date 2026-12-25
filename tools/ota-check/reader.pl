@@ -14,7 +14,7 @@ sub read_board {
     die "range" unless ($address==0x8000 && $size==0xc00) ||
                        ($address==0xe000 && $size==0x2120);
     my $path="$tag.bin";
-    my $cmd=($tool =~ m{/4[.]} ? 'read_flash' : 'read-flash');
+    my $cmd=($tool =~ m{/esptool_py/4[.]} ? 'read_flash' : 'read-flash');
     my $pid=fork();
     finish('USB-PROCESS') unless defined $pid;
     if (!$pid) {
@@ -71,6 +71,7 @@ sub record {
     my ($bank,$d)=@_;
     my ($seq,$state,$crc)=unpack('Vx20VV',$d);
     return "S$bank=EMPTY" if $d eq ("\xff"x32);
+    return "S$bank=UNUSED" if !$seq && substr($d,4) eq ("\xff"x28);
     return "S$bank=BAD-SEQ" if !$seq || $seq==0xffffffff;
     return "S$bank=BAD-CRC" if ota_crc($seq)!=$crc;
     my %states=(0=>'NEW',1=>'PENDING',2=>'VALID',3=>'INVALID',4=>'ABORTED',
