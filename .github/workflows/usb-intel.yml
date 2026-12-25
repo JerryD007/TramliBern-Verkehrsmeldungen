@@ -1,0 +1,65 @@
+name: USB launcher and serial interface on macOS Intel
+on:
+  push:
+    branches: ["test/tramli-usb-recovery-mac-v2"]
+    paths: [".github/workflows/usb-intel.yml", "tools/safari/usb-retry.applescript.in"]
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: macos-26-intel
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and execute a dummy backup path and error on macOS
+        shell: bash
+        run: |
+          set -eu
+          cd tools/safari
+          mkdir -p "/tmp/USB Test/data"
+          cd "/tmp/USB Test/data"
+          touch Tramli1.ino.bin Tramli2.ino.bin identity.pl Tramli_CA.pem
+          cd ..
+          python3 - <<'PY'
+          import os,pathlib,hashlib,re
+          P=pathlib.Path
+          s=(P(os.environ['GITHUB_WORKSPACE'])/'tools/safari/usb-retry.applescript.in').read_text()
+          s=re.sub(r'@[A-Za-z0-9._]+@',lambda m:m[0] if m[0]=='@READER@' else hashlib.sha256(b'').hexdigest(),s)
+          reader="""use strict;
+          use warnings;
+          use File::Temp;
+          use Digest::MD5;
+          use Digest::SHA;
+          use JSON::PP;
+          my $Bin=shift @ARGV;
+          die 'wrong path' unless $Bin eq '/tmp/USB Test/data' and $ARGV[0] eq 'install';
+          print "USBDETAIL ESP32 | Errno 16 Resource busy\\n";
+          print "PRE-USB-BUSY\\n";
+          """ + ("# mock • Trämli with \"quotes\" and slashes \\\\ new lines\n"*330)
+          s=s.replace('@READER@',reader.replace('\\','\\\\').replace('"','\\"'))
+          P("usb.applescript").write_text(s)
+          PY
+          /usr/bin/osacompile -o usb.scpt usb.applescript
+          sed '/^on run$/,$d' usb.applescript > check.applescript
+          cat >>check.applescript <<'END'
+          on run
+            if not (my packageOK("/tmp/USB Test/")) then error "Package"
+            if my packageOK("/tmp/Missing/") then error "Missing package"
+            set myReport to my runTransfer("/tmp/USB Test/", "install")
+            set messageText to my messageFor(last paragraph of myReport)
+            if messageText does not contain "obsazený" then error "BUSY"
+            if myReport does not contain "Resource busy" then error "Missing reason"
+            return "PASS"
+          end run
+          END
+          /usr/bin/osascript check.applescript
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          for v in 4.8.1 5.1.0; do
+            python3 -m pip install --quiet "esptool==$v"
+            python3 tools/safari/cli-test.py
+          done
