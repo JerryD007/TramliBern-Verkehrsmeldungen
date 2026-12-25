@@ -1,0 +1,67 @@
+name: ESP32 virtual restart comparison
+on:
+  push:
+    branches: [test/tramli-ota-boot-replay]
+    paths: ['.github/replay/**','.github/workflows/replay.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 44739540873
+          name: TramliBern_RC35_HomeCross_compiled
+          path: base
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51790740054
+          name: RC38-unsigned-template-not-for-flashing
+          path: candidate
+      - name: Espressif emulator
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -qq -y libslirp0 libsdl2-2.0-0 libpixman-1-0 libgcrypt20 >/dev/null
+          curl --retry 3 -fsSL https://raw.githubusercontent.com/espressif/esp-idf/v5.5.1/tools/tools.json >tools.json
+          jq '.tools[]|select(.name=="qemu-xtensa")|.versions[]|select(.status=="recommended")|."linux-amd64"' tools.json > qemu.json
+          cat qemu.json
+          curl --retry 3 -fsSL "$(jq -r .url qemu.json)" -o qemu.tar.xz
+          echo "$(jq -r .sha256 qemu.json)  qemu.tar.xz"|sha256sum -c -
+          mkdir emu
+          tar -xf qemu.tar.xz -C emu
+          find emu -name qemu-system-xtensa -exec {} --version \;
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Match the bootloader of the Arduino build
+        run: |
+          set -euo pipefail
+          url=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$url" >/dev/null
+          arduino-cli core install esp32:esp32@3.3.2 --additional-urls "$url" >/dev/null
+          home="$HOME/.arduino15/packages/esp32"
+          find "$home" -path '*/esp32/bin/bootloader*.elf'
+          elf=$(find "$home" -path '*/esp32/bin/bootloader_qio_80m.elf' -print -quit)
+          esp=$(find "$home" -name esptool -type f -print -quit)
+          "$esp" --chip esp32 elf2image --flash-mode dio --flash-freq 80m --flash-size 4MB --output stage2.bin "$elf"
+          find "$home" -path '*/esp32/include/config/sdkconfig.h' -exec grep -E 'ROLLBACK' {} \;
+      - name: Test two trial images and reference slot
+        run: |
+          set -euo pipefail
+          python3 .github/replay/replay.py "$(find emu -name qemu-system-xtensa -print -quit)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: virtual-boot
+          path: |
+            reference.txt
+            transition*.txt
+            stage2.bin
+          retention-days: 2
