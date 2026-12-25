@@ -1,0 +1,19 @@
+name: Trämli USB read-only checks
+on:
+  push:
+    branches: ["test/tramlibern-usb-ota-readonly-20261225"]
+    paths:
+      - ".github/workflows/ota-usb-readonly.yml"
+      - "tools/ota-check/**"
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile the AppleScript and test simulated OTA states
+        run: python3 tools/ota-check/check.py
