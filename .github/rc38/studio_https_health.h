@@ -13,7 +13,9 @@ namespace studio_health {
 constexpr uint16_t kPort = 8443;
 constexpr uint32_t kCheckEveryMs = 15000;
 inline const uint8_t* cfg() {
-  return studioRc38Config;
+  const uint8_t *p = studioRc38Config;
+  __asm__ __volatile__("" : "+r"(p)); // Read the provisioned bytes even with LTO.
+  return p;
 }
 inline const char* origin() { return reinterpret_cast<const char*>(cfg()+16); }
 inline const char* body() { return reinterpret_cast<const char*>(cfg()+112); }
