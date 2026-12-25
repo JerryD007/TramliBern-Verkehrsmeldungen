@@ -1,0 +1,20 @@
+name: Offline reader and macOS compilation
+on:
+  push:
+    branches: [test/tramli-ota-boot-replay]
+    paths: ['.github/reader/**', '.github/workflows/reader.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile actual script and simulate serial, including timeout and busy port
+        run: |
+          cd .github/reader
+          shasum -a 256 Tramli_Start.applescript
+          python3 exercise.py
