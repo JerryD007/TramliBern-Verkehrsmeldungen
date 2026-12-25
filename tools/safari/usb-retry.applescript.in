@@ -1,0 +1,95 @@
+-- Trämli Bern pro Safari. Spusť v Editoru skriptů na Macu tlačítkem ▶.
+-- Vyžaduje rozbalenou složku Tramli_USB. Před zápisem se znovu zeptá.
+on fileOK(pathText, digestText)
+    try
+        set resultText to do shell script "/usr/bin/shasum -a 256 " & quoted form of pathText
+        return resultText starts with digestText
+    on error
+        return false
+    end try
+end fileOK
+
+on packageOK(folderText)
+    if not (my fileOK(folderText & "data/Tramli1.ino.bin", "@Tramli1.ino.bin@")) then return false
+    if not (my fileOK(folderText & "data/Tramli2.ino.bin", "@Tramli2.ino.bin@")) then return false
+    if not (my fileOK(folderText & "data/identity.pl", "@identity.pl@")) then return false
+    if not (my fileOK(folderText & "data/Tramli_CA.pem", "@Tramli_CA.pem@")) then return false
+    return true
+end packageOK
+
+on messageFor(codeText)
+    if codeText is "PRE-USB-BUSY" then return "Port je stále obsazený. Zavři program, který ho používá. Přenos do desky nezačal."
+    if codeText is "PRE-USB-TOOL" then return "Mac nemohl použít esptool. Zkontroluj instalaci balíčku esp32 od Espressif v Arduino IDE. Do desky se nezapisovalo."
+    if codeText is "PRE-USB-CHIP" then return "Připojená deska neodpovídá typu ESP32 pro Trämli. Zastaveno bez zápisu."
+    if codeText is "PRE-USB-ACCESS" then return "macOS odepřel přístup k portu nebo nástroji. Zkontroluj oprávnění USB příslušenství. Bez zápisu."
+    if codeText is "PRE-USB-SYNC" then return "ESP32 neodpovědělo v režimu nahrávání ani po opakování. Použij přímé datové USB připojení bez rozbočovače. Do desky se nezapisovalo."
+    if codeText is "PRE-USB-LINK" then return "Přenos mezi Macem a deskou se přerušil. Zápis nezačal. Zkontroluj stabilní napájení a datový kabel."
+    if codeText starts with "PRE-" then return "Příprava se zastavila před zápisem. Po ukončení můžeš obnovit napájení displeje."
+
+    if codeText starts with "ONLINE-" then return "Trämli " & (last character of codeText) & " spustilo RC37 z app0. Ověřeno přes domácí Wi-Fi včetně certifikátu a čísla displeje. Na iPhonu použij profil podle návodu. Druhý displej nahraj stejným postupem."
+    if codeText starts with "CURRENT-" then return "Na displeji už je RC37 ve zvoleném oddílu. Nic jsem nezapsal. Odpověď RC37 a HTTPS se přes Wi-Fi nepodařilo potvrdit. Zkontroluj adresu podle návodu."
+    if codeText starts with "DONE-" then return "RC37 a volba startu jsou zapsané a přečtené zpět. Spuštění přes domácí Wi-Fi se zatím nepotvrdilo. Neopakuj zápis. Podle návodu můžeš vrátit RC35."
+    if codeText starts with "RESTORED-" then return "Původní volba startu RC35 byla obnovena a přečtena zpět. Samotný start nebyl ověřen."
+    if codeText is "ORIGINAL" then return "Ještě je zvolená RC35. Obnova není potřeba."
+    if codeText is "CANCEL" then return "Zrušeno před zápisem. USB můžeš odpojit."
+    if codeText is "NO-ESPTOOL" then return "Chybí nástroj esptool z balíčku esp32 pro Arduino IDE. Nastavení najdeš v PDF."
+    if codeText is "PORT" then return "Chybí jeden jednoznačný nový USB port. Odpoj od Macu jen opravovaný displej, spusť postup znovu a připoj datový kabel až na výzvu."
+    if codeText is "NAME" then return "Číslo displeje není jednoznačně uložené. Ověř vlastní jméno na stránce Nastavení displeje. Postup je v PDF. Bez zápisu."
+    if codeText is "ROLLBACK" then return "Deska už tento obraz odmítla. Další zápis je zastavený. RC35 zůstává."
+    if codeText is "BACKUP" then return "Chybí ověřitelná záloha ke konkrétnímu zařízení. Zálohy nemaž. Zápis zastaven."
+    if codeText is "RESTORE-UNSAFE" then return "Nelze bezpečně potvrdit možnost návratu. Volba startu nebyla změněna."
+    if codeText starts with "SWITCH-" or codeText starts with "RESTORE-" then return "Volbu startu se nepodařilo ověřit. Původní RC35 v app1 i záloha na Macu zůstaly. Nepoužívej další BIN. Podívej se na obnovu v návodu."
+    if codeText starts with "APP-" then return "Zápis do app0 se nepodařilo dokončit nebo ověřit. Volbu startu jsem nepřepnul. Po ukončení programu odpoj a znovu připoj napájení."
+    if codeText starts with "MAC-" then return "Mac neohlásil spolehlivý výsledek. Případný běžící přenos nepřerušuj. Neopakuj zápis naslepo."
+    return "Podmínky pro bezpečný zápis nejsou splněny. Program se zastavil. Vysvětlení kódu najdeš v návodu."
+end messageFor
+
+on usbSource()
+    set sourceText to "@READER@"
+    set oldDelimiter to AppleScript's text item delimiters
+    set textLines to paragraphs of sourceText
+    set AppleScript's text item delimiters to linefeed
+    set normalizedText to textLines as text
+    set AppleScript's text item delimiters to oldDelimiter
+    return normalizedText
+end usbSource
+
+on runTransfer(folderText, opText)
+    set usbText to my usbSource()
+    with timeout of 3600 seconds
+        set reportText to do shell script "/usr/bin/caffeinate -i /usr/bin/perl -e " & quoted form of usbText & " -- " & quoted form of (folderText & "data") & " " & quoted form of opText
+    end timeout
+    return reportText
+end runTransfer
+
+on run
+    set downloadPath to POSIX path of (path to downloads folder)
+    set folderText to downloadPath & "Tramli_USB/"
+    if not (my packageOK(folderText)) then set folderText to downloadPath & "Tramli_USB_2/"
+    if not (my packageOK(folderText)) then
+        set folderText to POSIX path of (choose folder with prompt "Vyber rozbalenou složku Tramli_USB nebo Tramli_USB_2 obsahující podsložku data." default location (path to downloads folder))
+        if not (my packageOK(folderText)) then
+            display dialog "Soubory pro oba displeje nebyly nalezeny nebo nesouhlasí. Použij kompletní rozbalenou složku Tramli_USB_2." buttons {"OK"} default button "OK" with title "Trämli • USB"
+            return
+        end if
+    end if
+    set answerBox to display dialog "Zavři Arduino IDE. Teď nech opravovaný displej odpojený od USB Macu. Ostatní zařízení nech zapojená. Až na výzvu připoj jeden displej. Před zápisem se zobrazí číslo a IP." buttons {"Zrušit", "Vrátit RC35", "Připravit RC37"} default button "Zrušit" cancel button "Zrušit" with title "Trämli • USB 2"
+    set opText to "install"
+    if button returned of answerBox is "Vrátit RC35" then set opText to "restore"
+    set extraInfo to ""
+    try
+        set resultText to my runTransfer(folderText, opText)
+        set resultCode to last paragraph of resultText
+        repeat with reportLine in (paragraphs of resultText)
+            if (reportLine as text) starts with "USBDETAIL " then set extraInfo to return & return & (text 11 thru -1 of (reportLine as text))
+        end repeat
+    on error errText number errNo
+        set resultCode to "MAC-" & (errNo as text)
+        if length of errText > 280 then set errText to text -280 thru -1 of errText
+        set extraInfo to return & return & errText
+    end try
+    set finalText to my messageFor(resultCode)
+    if resultCode is "CANCEL" or resultCode starts with "PRE-" or resultCode is "ORIGINAL" or resultCode is "NAME" or resultCode is "TABLE" or resultCode is "OTHER" or resultCode is "SELECTOR" or resultCode is "ROLLBACK" or resultCode is "BACKUP" or resultCode is "CHANGED" then set finalText to finalText & " Pokud je displej tmavý, po skončení ho vypni a znovu zapni."
+    display dialog (finalText & return & return & resultCode & extraInfo) buttons {"OK"} default button "OK" with title "Trämli • USB 2"
+    return resultCode & extraInfo
+end run
