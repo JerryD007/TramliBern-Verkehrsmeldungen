@@ -268,8 +268,14 @@ static void worker(void *) {
   }
 }
 static bool start() {
+  // Single supervisor invokes this method. Do not accumulate callbacks on
+  // allocation retries. Only a successful worker needs a disconnect observer.
+  static bool started=false;
+  if(started) return true;
+  if(xTaskCreate(worker,"rc35",4096,nullptr,1,nullptr)!=pdPASS) return false;
   WiFi.onEvent([](WiFiEvent_t){ ++generation; },ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-  return xTaskCreate(worker,"rc35",4096,nullptr,1,nullptr)==pdPASS;
+  started=true;
+  return true;
 }
 #endif
 } // namespace TramliWatch

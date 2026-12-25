@@ -126,8 +126,9 @@ inline void maintain(void*) {
   bool workerStarted=false;
   for (;;) {
     const bool connected = onConfiguredAddress();
-    if (connected && !workerStarted) workerStarted = TramliWatch::start();
-    if (workerStarted && server == nullptr && connected) server = start();
+    if (server == nullptr && connected) server = start();
+    // Keep the pre-existing health endpoint available if worker allocation must wait.
+    if (server != nullptr && connected && !workerStarted) workerStarted = TramliWatch::start();
     if (server != nullptr && !connected) {
       httpd_ssl_stop(server);
       server = nullptr;
