@@ -1,0 +1,24 @@
+name: USB serial CLI on macOS
+on:
+  push:
+    branches: ["test/tramli-usb-recovery-mac-v2"]
+    paths: [".github/workflows/serial.yml", "tools/safari/cli-test.py"]
+permissions:
+  contents: read
+jobs:
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['4.8.1', '5.1.0']
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python3 -m pip install --quiet 'esptool==${{ matrix.version }}'
+      - run: python3 tools/safari/cli-test.py
