@@ -1,0 +1,39 @@
+name: Trämli Safari macOS launcher
+on:
+  push:
+    branches: ["test/tramli-safari-launcher-20261225"]
+    paths: [".github/workflows/tramli-safari.yml", "tools/safari/**"]
+permissions:
+  contents: read
+jobs:
+  mac-launcher:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and validate with isolated fixtures
+        shell: bash
+        run: |
+          set -eu
+          /usr/bin/perl -MFile::Temp -MFile::Path -MFile::Glob -MJSON::PP -MDigest::MD5 -MDigest::SHA -MIO::Handle -e 'print "System Perl dependencies OK\n"'
+          mkdir -p /tmp/TramliTest/data
+          cd /tmp/TramliTest
+          touch data/rescue.pl data/identity.pl data/Tramli_CA.pem
+          digest=$(/usr/bin/shasum -a 256 data/rescue.pl | cut -d' ' -f1)
+          sed -E "s/@[A-Za-z._]+@/$digest/g" "$GITHUB_WORKSPACE/tools/safari/START.applescript.in" > START.applescript
+          /usr/bin/osacompile -o START.scpt START.applescript
+          sed '/^on run/,$d' START.applescript > test.applescript
+          cat >>test.applescript <<'END'
+          on run
+            if not (my packageOK("/tmp/TramliTest/")) then error "digest"
+            if my packageOK("/tmp/TramliTest/missing/") then error "missing"
+            set goodText to my messageFor("ONLINE-2")
+            if goodText does not contain "Trämli 2" then error "message"
+            set failText to my messageFor("APP-USB")
+            if failText does not contain "app0" then error "write failure"
+            return "OK"
+          end run
+          END
+          /usr/bin/osascript test.applescript
