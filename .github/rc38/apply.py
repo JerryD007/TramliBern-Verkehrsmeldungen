@@ -24,4 +24,5 @@ sub('  gfx->begin(27000000);','''  // No networking, splash, touch calibration o
   Serial.printf("RC38 boot self-check %d, display %d, NVS %d, reset %u\\n",
                 studioBootReady, displayOk, settingsOk, (unsigned)esp_reset_reason());''')
 sub('  serviceWifi();\n  serviceWifiQR();','  serviceWifi();\n  if (studioBootReady) studioHealthTick();\n  serviceWifiQR();')
+sub("autocomplete='new-password'>","autocomplete='new-password'><label><input type='checkbox' autocomplete='off' onchange='this.form.elements.pass.type=this.checked?&quot;text&quot;:&quot;password&quot;'> Passwort anzeigen</label>")
 p.write_text(s)
