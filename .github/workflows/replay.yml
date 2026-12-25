@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -qq -y libslirp0 libsdl2-2.0-0 libpixman-1-0 libgcrypt20 >/dev/null
-          curl --retry 3 -fsSL https://raw.githubusercontent.com/espressif/esp-idf/v5.5.1/tools/tools.json >tools.json
+          curl --retry 3 -fsSL https://raw.githubusercontent.com/espressif/esp-idf/master/tools/tools.json >tools.json
           jq '.tools[]|select(.name=="qemu-xtensa")|.versions[]|select(.status=="recommended")|."linux-amd64"' tools.json > qemu.json
           cat qemu.json
           curl --retry 3 -fsSL "$(jq -r .url qemu.json)" -o qemu.tar.xz
