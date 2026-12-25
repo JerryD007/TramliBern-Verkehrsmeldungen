@@ -39,13 +39,19 @@ jobs:
           mkdir emu
           tar -xf qemu.tar.xz -C emu
           find emu -name qemu-system-xtensa -exec {} --version \;
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 51792234934
-          name: virtual-boot
-          path: loader
-      - run: cp loader/stage2.bin .
+      - uses: arduino/setup-arduino-cli@v2
+      - name: DIO bootloader for the QEMU flash model
+        run: |
+          set -euo pipefail
+          url=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$url" >/dev/null
+          arduino-cli core install esp32:esp32@3.3.2 --additional-urls "$url" >/dev/null
+          home="$HOME/.arduino15/packages/esp32"
+          esp=$(find "$home" -name esptool -type f -print -quit)
+          elf=$(find "$home" -path '*/esp32/bin/bootloader_dio_80m.elf' -print -quit)
+          "$esp" --chip esp32 elf2image --flash-mode dio --flash-freq 80m --flash-size 4MB --output stage2.bin "$elf"
+          find "$home" -name 'sdkconfig.h' -path '*/esp32/*' -print | head -15 || true
+          find "$home" -path '*/esp32/*/include/config/sdkconfig.h' -exec grep -E 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE|CONFIG_APP_ROLLBACK_ENABLE|CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH' {} \;
       - name: Test two trial images and reference slot
         run: |
           set -euo pipefail
@@ -76,8 +82,8 @@ jobs:
           def select(seq,state):
               num=struct.pack('<I',seq)
               return num+b'\xff'*20+struct.pack('<II',state,binascii.crc32(num,0xffffffff))
-          def run(case,app0,slot):
-              flash=bytearray(b'\xff'*0x400000)
+          def run(case,app0,slot,mb=4):
+              flash=bytearray(b'\xff'*(mb*1024*1024))
               for offset,item in [(0x1000,boot),(0x8000,part),(0xe000,select(3,0) if not slot else b''),(0xf000,select(2,2)),(0x10000,app0),(0x1f0000,old)]:
                   flash[offset:offset+len(item)]=item
               p=Path('virtual-'+case+'.bin');p.write_bytes(flash)
@@ -92,6 +98,8 @@ jobs:
           run('reference',old,True)
           run('transition35',old,False)
           run('transition38',new,False)
+          run('transition38-model8',new,False,8)
+          run('transition38-model16',new,False,16)
           PYRUN
       - uses: actions/upload-artifact@v4
         if: always()
